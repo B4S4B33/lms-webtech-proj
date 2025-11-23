@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Student Dashboard</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/css/bootstrap.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="#">Library Book Reservation System</a>
+            <span class="navbar-text fw-bold">Student Dashboard</span>
+            <span class="navbar-text ms-auto me-3" id="loggedInUser" style="font-size: 0.9rem;"></span>
+        </div>
+    </nav>
+    <div class="container">
+        <h3>Search Books</h3>
+        <div class="row mb-4">
+            <div class="col-md-6 mb-2">
+                <input type="text" id="stitle" class="form-control" placeholder="Search by title" />
+            </div>
+            <div class="col-md-2 mb-2">
+                <button class="btn btn-primary w-100" onclick="searchTitle()">Search</button>
+            </div>
+            <div class="col-md-6 mb-2">
+                <input type="text" id="sauthor" class="form-control" placeholder="Search by author" />
+            </div>
+            <div class="col-md-2 mb-2">
+                <button class="btn btn-primary w-100" onclick="searchAuthor()">Search</button>
+            </div>
+        </div>
+
+        <h3>Book List</h3>
+        <table class="table table-bordered table-striped mb-4">
+            <thead class="table-info">
+                <tr>
+                    <th>Title</th>
+                    <th>Author</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+
+        <h3>My Reservations</h3>
+        <table class="table table-bordered mb-4">
+            <thead class="table-warning">
+                <tr>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Reserved Date</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="myreservations"></tbody>
+        </table>
+    </div>
+
+    <script>
+        // Read userId from localStorage (set by login/signup)
+        const userId = localStorage.getItem('userId') || "s1";
+        console.log('DEBUG: All localStorage items:', JSON.stringify(localStorage));
+        console.log('DEBUG: userId from localStorage:', userId);
+        
+        // Display logged-in user in navbar
+        document.addEventListener("DOMContentLoaded", function () {
+            const loggedInSpan = document.getElementById("loggedInUser");
+            if (loggedInSpan) {
+                loggedInSpan.textContent = `Logged in as: ${userId}`;
+            }
+            console.log('Student page loaded. userId from localStorage:', userId);
+            fetchBooks();
+            fetchMyReservations();
+        });
+
+        function fetchBooks(query = "") {
+            let url = "/api/books" + query;
+            fetch(url)
+                .then((res) => res.json())
+                .then((books) => {
+                    const tbody = document.getElementById("tableBody");
+                    tbody.innerHTML = "";
+                    books.forEach((book) => {
+                        let actionBtn = "";
+                        if (book.status === "Available" || book.status == null) {
+                            actionBtn = `<button class="btn btn-success btn-sm" onclick='reserveBook("${book.bookid}")'>Reserve</button>`;
+                        } else if (book.status === "Reserved") {
+                            actionBtn = '<span class="badge bg-warning text-dark">Reserved</span>';
+                        } else if (book.status === "Issued") {
+                            actionBtn = '<span class="badge bg-danger">Issued</span>';
+                        }
+                        tbody.innerHTML += `
+                            <tr>
+                                <td>${book.title}</td>
+                                <td>${book.author}</td>
+                                <td>${book.category}</td>
+                                <td>${book.status ? book.status : "Available"}</td>
+                                <td>${actionBtn}</td>
+                            </tr>`;
+                    });
+                });
+        }
+
+        function searchTitle() {
+            const title = document.getElementById("stitle").value;
+            const query = title ? `?title=${encodeURIComponent(title)}` : "";
+            fetchBooks(query);
+        }
+
+        function searchAuthor() {
+            const author = document.getElementById("sauthor").value;
+            const query = author ? `?author=${encodeURIComponent(author)}` : "";
+            fetchBooks(query);
+        }
+
+        function reserveBook(bookId) {
+            // Disable button briefly to prevent double-clicks
+            const btn = event && event.target ? event.target : null;
+            if (btn) btn.disabled = true;
+            const payload = { bookId, userId };
+            console.log('Sending reservation POST with payload:', payload);
+            fetch("/api/reservations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            })
+                .then((res) => {
+                    if (!res.ok) throw new Error('Reservation failed');
+                    return res.json().catch(() => null);
+                })
+                .then((created) => {
+                    // refresh student view
+                    fetchBooks();
+                    fetchMyReservations();
+                    // optimistic: if created reservation is returned, you could show a short notice
+                    if (created && created.reservationid) {
+                        console.log('Reservation created:', created);
+                    }
+                })
+                .catch((err) => {
+                    console.error(err);
+                    alert('Failed to reserve book');
+                })
+                .finally(() => { if (btn) btn.disabled = false; });
+        }
+
+        function fetchMyReservations() {
+            fetch(`/api/reservations/user/${userId}`)
+                .then((res) => res.json())
+                .then((reservations) => {
+                    const tbody = document.getElementById("myreservations");
+                    tbody.innerHTML = "";
+                    reservations.forEach((r) => {
+                        let actionBtn = "";
+                        if (r.status === "Pending") {
+                            actionBtn = `<button class="btn btn-danger btn-sm" onclick='cancelReservation("${r.reservationid}")'>Cancel</button>`;
+                        } else if (r.status === "Approved" || r.status === "Issued") {
+                            actionBtn = `<button class="btn btn-primary btn-sm" onclick='returnReservation("${r.reservationid}")'>Return</button>`;
+                        }
+                        tbody.innerHTML += `
+                            <tr>
+                                <td>${r.bookTitle}</td>
+                                <td>${r.status}</td>
+                                <td>${r.reservedDate ? new Date(r.reservedDate).toLocaleDateString() : "-"}</td>
+                                <td>${actionBtn}</td>
+                            </tr>`;
+                    });
+                });
+        }
+
+        function cancelReservation(resId) {
+            fetch(`/api/reservations/${resId}`, { method: "DELETE" }).then(() => {
+                fetchBooks();
+                fetchMyReservations();
+            });
+        }
+
+        function returnReservation(resId) {
+            if (!confirm('Mark this book as returned and make it available?')) return;
+            // reuse delete endpoint to remove reservation and set book available
+            cancelReservation(resId);
+        }
+    </script>
+</body>
+</html>

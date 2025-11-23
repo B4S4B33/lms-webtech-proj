@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Librarian Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/css/bootstrap.min.css"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="#">Library Book Reservation System</a>
+            <span class="navbar-text fw-bold">Librarian Dashboard</span>
+        </div>
+    </nav>
+    <div class="container">
+        <h2 class="mb-4 text-primary">Statistics</h2>
+        <div class="row row-cols-1 row-cols-md-5 g-3 mb-4">
+            <div class="col">
+                <div class="card border-primary text-center h-100">
+                    <div class="card-body">
+                        <h4 id="totalBooks" class="card-title">0</h4>
+                        <p class="card-text">Total Books</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-success text-center h-100">
+                    <div class="card-body">
+                        <h4 id="booksIssuedToday" class="card-title">0</h4>
+                        <p class="card-text">Books Issued Today</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-warning text-center h-100">
+                    <div class="card-body">
+                        <h4 id="pendingReservations" class="card-title">0</h4>
+                        <p class="card-text">Pending Reservations</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-info text-center h-100">
+                    <div class="card-body">
+                        <h4 id="activeIssues" class="card-title">0</h4>
+                        <p class="card-text">Active Issues</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-danger text-center h-100">
+                    <div class="card-body">
+                        <h4 id="overdueReturns" class="card-title">0</h4>
+                        <p class="card-text">Overdue Returns</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="mb-3 text-primary">Book Management</h2>
+        <table class="table table-striped" id="booksTable">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Author</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Book rows -->
+            </tbody>
+        </table>
+        <button class="btn btn-success mb-4" onclick="showAddBookForm()">Add Book</button>
+        <div id="addBookForm" class="mb-4" style="display:none;">
+            <h5>Add Book</h5>
+            <input type="text" id="newTitle" class="form-control mb-2" placeholder="Title" />
+            <input type="text" id="newAuthor" class="form-control mb-2" placeholder="Author" />
+            <input type="text" id="newCategory" class="form-control mb-2" placeholder="Category" />
+            <button class="btn btn-success" onclick="addBook()">Submit</button>
+            <button class="btn btn-outline-secondary" onclick="hideAddBookForm()">Cancel</button>
+        </div>
+
+        <h2 class="mb-3 text-primary">Reserved Books and Due Dates</h2>
+        <table class="table table-bordered" id="reservedBooksTable">
+            <thead class="table-warning">
+                <tr>
+                    <th>Book ID</th>
+                    <th>Title</th>
+                    <th>Reserved By (User ID)</th>
+                    <th>Reserved Date</th>
+                    <th>Due Date</th>
+                    <th>Late Return</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Reserved books rows -->
+            </tbody>
+        </table>
+
+        <h2 class="mb-3 text-primary">Reservation Requests</h2>
+        <div id="reservationsSection">
+            <!-- Reservation requests will appear here -->
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            fetchStats();
+            fetchBooks();
+            fetchReservations();
+            fetchReservedBooks();
+            // Poll for new reservations every 5 seconds so librarian view stays up-to-date
+            setInterval(() => {
+                fetchReservations();
+                fetchReservedBooks();
+            }, 5000);
+        });
+
+        function fetchStats() {
+            fetch('/api/reports')
+                .then(res => res.json())
+                .then(data => {
+                    document.getElementById('totalBooks').innerText = data.totalBooks || 0;
+                    document.getElementById('booksIssuedToday').innerText = data.booksIssuedToday || 0;
+                    document.getElementById('pendingReservations').innerText = data.pendingReservations || 0;
+                    document.getElementById('activeIssues').innerText = data.activeIssues || 0;
+                    document.getElementById('overdueReturns').innerText = data.overdueReturns || 0;
+                });
+        }
+
+        function fetchBooks() {
+            fetch('/api/books')
+                .then(res => res.json())
+                .then(books => {
+                    const tbody = document.querySelector('#booksTable tbody');
+                    tbody.innerHTML = '';
+                    books.forEach(book => {
+                        tbody.innerHTML += `<tr>
+                            <td>${book.title}</td>
+                            <td>${book.author}</td>
+                            <td>${book.category}</td>
+                            <td>${book.status}</td>
+                            <td>
+                                <button class="btn btn-warning btn-sm" onclick='showUpdateForm(${JSON.stringify(book)})'>Edit</button>
+                                <button class="btn btn-danger btn-sm" onclick='deleteBook("${book.bookid}")'>Delete</button>
+                            </td>
+                        </tr>`;
+                    });
+                });
+        }
+
+        function addBook() {
+            const title = document.getElementById('newTitle').value;
+            const author = document.getElementById('newAuthor').value;
+            const category = document.getElementById('newCategory').value;
+            fetch('/api/books', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title, author, category})
+            })
+            .then(res => {
+                if (res.ok) {
+                    alert('Book added');
+                    fetchBooks();
+                    hideAddBookForm();
+                }
+            });
+        }
+
+        function deleteBook(bookid) {
+            fetch(`/api/books/${bookid}`, { method: 'DELETE' })
+            .then(res => {
+                if (res.ok) {
+                    alert('Book deleted');
+                    fetchBooks();
+                }
+            });
+        }
+
+        function showUpdateForm(book) {
+            document.getElementById('addBookForm').style.display = 'block';
+            document.getElementById('newTitle').value = book.title;
+            document.getElementById('newAuthor').value = book.author;
+            document.getElementById('newCategory').value = book.category;
+            const btn = document.querySelector('#addBookForm .btn-success');
+            btn.textContent = 'Update';
+            btn.onclick = function() { updateBook(book.bookid); };
+        }
+
+        function updateBook(bookid) {
+            const title = document.getElementById('newTitle').value;
+            const author = document.getElementById('newAuthor').value;
+            const category = document.getElementById('newCategory').value;
+            fetch(`/api/books/${bookid}`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title, author, category})
+            })
+            .then(res => {
+                if (res.ok) {
+                    alert('Book updated');
+                    fetchBooks();
+                    hideAddBookForm();
+                    resetAddButton();
+                }
+            });
+        }
+
+        function resetAddButton() {
+            const btn = document.querySelector('#addBookForm .btn-success');
+            btn.textContent = 'Submit';
+            btn.onclick = addBook;
+            document.getElementById('newTitle').value = '';
+            document.getElementById('newAuthor').value = '';
+            document.getElementById('newCategory').value = '';
+        }
+
+        function showAddBookForm() {
+            resetAddButton();
+            document.getElementById('addBookForm').style.display = 'block';
+        }
+
+        function hideAddBookForm() {
+            document.getElementById('addBookForm').style.display = 'none';
+        }
+
+        function fetchReservedBooks() {
+            // show approved reservations in the reserved books table
+            fetch('/api/reservations?status=Approved')
+                .then(res => res.json())
+                .then(reservedBooks => {
+                    const tbody = document.querySelector('#reservedBooksTable tbody');
+                    tbody.innerHTML = '';
+                    if (!reservedBooks || reservedBooks.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No reserved books found.</td></tr>';
+                        return;
+                    }
+                    reservedBooks.forEach(item => {
+                        const isLate = item.lateReturn ? '<span class="badge bg-danger">Late</span>' : '<span class="badge bg-success">On Time</span>';
+                        tbody.innerHTML += `
+                            <tr>
+                                <td>${item.bookid}</td>
+                                <td>${item.bookTitle}</td>
+                                <td>${item.userid ? item.userid : item.userName}</td>
+                                <td>${item.reservedDate ? new Date(item.reservedDate).toLocaleDateString() : '-'}</td>
+                                <td>${item.dueDate ? new Date(item.dueDate).toLocaleDateString() : '-'}</td>
+                                <td>${isLate}</td>
+                            </tr>`;
+                    });
+                });
+        }
+
+        function fetchReservations() {
+            fetch('/api/reservations?status=Pending')
+                .then(res => res.json())
+                .then(reservations => {
+                    let html = '<div class="list-group">';
+                    if (!reservations || reservations.length === 0) {
+                        html = '<div class="alert alert-info">No reservation requests.</div>';
+                        document.getElementById('reservationsSection').innerHTML = html;
+                        return;
+                    }
+                    reservations.forEach(res => {
+                        html += `
+                            <div class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>
+                                    <strong>(${res.bookid}) ${res.bookTitle}</strong> reserved by <em>${res.userid ? res.userid : res.userName}</em>
+                                </span>
+                                <div>
+                                    <button class="btn btn-success btn-sm me-2" onclick='updateReservation("${res.reservationid}", "Approved")'>Approve</button>
+                                    <button class="btn btn-danger btn-sm" onclick='updateReservation("${res.reservationid}", "Rejected")'>Reject</button>
+                                </div>
+                            </div>`;
+                    });
+                    html += '</div>';
+                    document.getElementById('reservationsSection').innerHTML = html;
+                })
+                .catch(err => console.error('Error fetching reservations:', err));
+        }
+
+        function updateReservation(id, status) {
+            fetch(`/api/reservations/${id}/status`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ status })
+            })
+            .then(res => {
+                if (res.ok) {
+                    fetchReservations();
+                    fetchReservedBooks();
+                } else {
+                    alert('Failed to update reservation status');
+                }
+            })
+            .catch(err => {
+                console.error('Error updating reservation status:', err);
+                alert('Error updating reservation status');
+            });
+        }
+    </script>
+</body>
+</html>
